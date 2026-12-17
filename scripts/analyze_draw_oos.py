@@ -1,10 +1,10 @@
-#!/usr/bin/env python3
 """Reproducible OOS draw diagnostics for snapshot-aligned prediction ledgers."""
 from __future__ import annotations
 
 import argparse
 import json
 import math
+from itertools import pairwise
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -35,7 +35,7 @@ def validate_snapshot_alignment(
         snapshot_raw = row.get("market_snapshot_date")
         fixture_raw = row.get("fixture_date")
         if not isinstance(snapshot_raw, str) or not isinstance(fixture_raw, str):
-            raise ValueError(
+            raise TypeError(
                 f"forecast row {index} is not snapshot-aligned: "
                 "market_snapshot_date and fixture_date are required"
             )
@@ -57,7 +57,7 @@ def validate_snapshot_alignment(
                 f"forecast row {index} is not market-eligible in snapshot sample"
             )
         if not isinstance(row.get("market_probabilities"), dict):
-            raise ValueError(f"forecast row {index} has no market probability vector")
+            raise TypeError(f"forecast row {index} has no market probability vector")
         if not required_modes.issubset(row["model_probabilities"]):
             raise ValueError(f"forecast row {index} is missing a manifest model mode")
         if row.get("model_fit_count_for_snapshot") != 1:
@@ -133,7 +133,7 @@ def _calibration_bins(
 ) -> list[dict[str, Any]]:
     edges = np.linspace(0.0, 1.0, bins + 1)
     result = []
-    for index, (lower, upper) in enumerate(zip(edges[:-1], edges[1:])):
+    for index, (lower, upper) in enumerate(pairwise(edges)):
         mask = (probabilities >= lower) & (
             (probabilities < upper) | ((index == bins - 1) & (probabilities <= upper))
         )
@@ -199,7 +199,7 @@ def paired_block_bootstrap(
         logloss_deltas[iteration] = model_logloss - market_logloss
     return {
         "unit": "calendar_month",
-        "blocks": int(len(months)),
+        "blocks": len(months),
         "replicates": samples,
         "seed": seed,
         "delta_brier_model_minus_market_ci95": [
