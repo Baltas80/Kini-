@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
 import hashlib
+from datetime import date, timedelta
 
 import pytest
 
