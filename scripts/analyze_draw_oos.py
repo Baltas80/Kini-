@@ -4,9 +4,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from itertools import pairwise
 from collections import defaultdict
 from datetime import date
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
