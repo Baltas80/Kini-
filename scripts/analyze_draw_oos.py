@@ -1,4 +1,5 @@
 """Reproducible OOS draw diagnostics for snapshot-aligned prediction ledgers."""
+
 from __future__ import annotations
 
 import argparse
