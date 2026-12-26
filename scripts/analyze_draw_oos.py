@@ -61,9 +61,13 @@ def validate_snapshot_alignment(
         if not required_modes.issubset(row["model_probabilities"]):
             raise ValueError(f"forecast row {index} is missing a manifest model mode")
         if row.get("model_fit_count_for_snapshot") != 1:
-            raise ValueError(f"forecast row {index} does not reference one snapshot fit")
+            raise ValueError(
+                f"forecast row {index} does not reference one snapshot fit"
+            )
         if row.get("training_history_sha256") is None:
-            raise ValueError(f"forecast row {index} has no training-history fingerprint")
+            raise ValueError(
+                f"forecast row {index} has no training-history fingerprint"
+            )
         fingerprint = str(row["training_history_sha256"])
         previous = seen_snapshots.setdefault(snapshot_raw, fingerprint)
         if previous != fingerprint:
@@ -79,15 +83,19 @@ def validate_snapshot_alignment(
     }
 
 
-def wilson(successes: int, trials: int, z: float = 1.959963984540054) -> list[float] | None:
+def wilson(
+    successes: int, trials: int, z: float = 1.959963984540054
+) -> list[float] | None:
     if trials == 0:
         return None
     p = successes / trials
     denominator = 1.0 + z * z / trials
     center = (p + z * z / (2.0 * trials)) / denominator
-    radius = z * math.sqrt(
-        p * (1.0 - p) / trials + z * z / (4.0 * trials * trials)
-    ) / denominator
+    radius = (
+        z
+        * math.sqrt(p * (1.0 - p) / trials + z * z / (4.0 * trials * trials))
+        / denominator
+    )
     return [max(0.0, center - radius), min(1.0, center + radius)]
 
 
@@ -96,14 +104,13 @@ def _ranked_signs(probabilities: dict[str, float]) -> list[str]:
     return sorted(SIGNS, key=lambda sign: (-probabilities[sign], SIGNS.index(sign)))
 
 
-def _binary_scores(probabilities: np.ndarray, outcomes: np.ndarray) -> tuple[float, float]:
+def _binary_scores(
+    probabilities: np.ndarray, outcomes: np.ndarray
+) -> tuple[float, float]:
     clipped = np.clip(probabilities, 1e-15, 1.0 - 1e-15)
     brier = float(np.mean((clipped - outcomes) ** 2))
     logloss = float(
-        -np.mean(
-            outcomes * np.log(clipped)
-            + (1.0 - outcomes) * np.log1p(-clipped)
-        )
+        -np.mean(outcomes * np.log(clipped) + (1.0 - outcomes) * np.log1p(-clipped))
     )
     return brier, logloss
 
@@ -387,7 +394,9 @@ def run(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("ledger", type=Path, help="snapshot-aligned immutable JSONL ledger")
+    parser.add_argument(
+        "ledger", type=Path, help="snapshot-aligned immutable JSONL ledger"
+    )
     parser.add_argument("--output-dir", type=Path, default=Path("draw-diagnostic"))
     parser.add_argument("--bins", type=int, default=10)
     parser.add_argument("--bootstrap-samples", type=int, default=5000)
