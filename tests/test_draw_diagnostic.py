@@ -102,6 +102,7 @@ def test_snapshot_alignment_rejects_temporal_leakage(tmp_path, field, value, mes
     with pytest.raises(ValueError, match=message):
         validate_snapshot_alignment(loaded_manifest, loaded_rows)
 
+
 def test_paired_market_benchmark_uses_same_snapshot_fixture_rows(tmp_path):
     rows = [
         _fixture_row(1, "2026-01-09", "X"),
