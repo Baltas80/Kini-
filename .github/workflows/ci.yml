@@ -42,6 +42,8 @@ jobs:
       - name: Lint predictive core, historical data pipeline, fixture reconciliation and Liga F history
         run: >-
           ruff check
+          scripts/import_selae_results.py
+          tests/test_import_selae_results.py
           kini_engine/fixture_reconciliation.py
           scripts/reconcile_selae_fixtures.py
           scripts/inspect_selae_historical_calendar.py
@@ -94,6 +96,7 @@ jobs:
           scripts/backup_ticket_ledger.py
           scripts/probe_the_odds_api_coverage.py
           tests/test_odds_api_coverage.py
+          tests/test_odds_api_coverage_historical_sample.py
           scripts/summarize_odds_api_coverage.py
           tests/test_odds_api_coverage_summary.py
           scripts/audit_joint_scenario_coverage.py
@@ -147,6 +150,7 @@ jobs:
           scripts/backup_ticket_ledger.py
           scripts/probe_the_odds_api_coverage.py
           tests/test_odds_api_coverage.py
+          tests/test_odds_api_coverage_historical_sample.py
           scripts/summarize_odds_api_coverage.py
           tests/test_odds_api_coverage_summary.py
           scripts/audit_joint_scenario_coverage.py

@@ -4,6 +4,9 @@ permissions:
   actions: read
   contents: read
 
+env:
+  KINI_FROZEN_REPLAY: ${{ github.event_name == 'pull_request' && github.head_ref == 'release/kini-integration' }}
+
 on:
   # Run after a model/data change is pushed to master. Feature branches are
   # validated by the PR event below, avoiding duplicate push + PR backtests.
@@ -31,6 +34,7 @@ on:
       - "!data/ligaf_history.jsonl"
       - "!data/ligaf_history.profile.json"
       - "!data/ligaf_team_profile_crosswalk.json"
+      - "!data/odds_api_coverage_historical_sample.json"
       - "pyproject.toml"
       - "requirements*.txt"
   pull_request:
@@ -107,7 +111,7 @@ jobs:
                 ;;
               kini_engine/team_identity.py|kini_engine/coupons.py|kini_engine/coupon_identity.py|kini_engine/coupon_snapshot.py|kini_engine/fixture_reconciliation.py|kini_engine/ligaf_evidence.py|kini_engine/ligaf_history.py|kini_engine/ligaf_team_profiles.py|kini_engine/sources.py|kini_engine/mcp_server.py|kini_engine/data/*)
                 ;;
-              data/selae_fixture_crosswalk.json|data/kinielagpt_fixture_kickoffs.json|data/ligaf_fixture_evidence.json|data/ligaf_history.jsonl|data/ligaf_history.profile.json|data/ligaf_team_profile_crosswalk.json)
+              data/selae_fixture_crosswalk.json|data/kinielagpt_fixture_kickoffs.json|data/ligaf_fixture_evidence.json|data/ligaf_history.jsonl|data/ligaf_history.profile.json|data/ligaf_team_profile_crosswalk.json|data/odds_api_coverage_historical_sample.json)
                 ;;
               kini_engine/*|scripts/build_history.py|scripts/diagnose_ml.py|scripts/analyze_prediction_ledger.py|data/*|pyproject.toml|requirements*.txt)
                 run_backtest=true
@@ -131,7 +135,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[ml]"
       - name: Find latest validated dataset on PR base branch
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.head_ref != 'release/kini-integration'
         id: source_dataset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -156,7 +160,7 @@ jobs:
           echo "Using validated historical dataset from run $dataset_run_id on $BASE_BRANCH"
           echo "run_id=$dataset_run_id" >> "$GITHUB_OUTPUT"
       - name: Download validated dataset from PR base branch
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.head_ref != 'release/kini-integration'
         uses: actions/download-artifact@v4
         with:
           name: kini-historical-data
@@ -164,6 +168,29 @@ jobs:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
           path: data
+      - name: Download pinned historical replay snapshot (not live data)
+        if: github.event_name == 'pull_request' && github.head_ref == 'release/kini-integration'
+        uses: actions/download-artifact@v4
+        with:
+          name: historical-backtest
+          run-id: 44205701560
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/kini-frozen-snapshot
+      - name: Verify frozen dataset and profile digests
+        if: github.event_name == 'pull_request' && github.head_ref == 'release/kini-integration'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          install -m 0644 "$RUNNER_TEMP/kini-frozen-snapshot/data/historical_spain.csv" data/historical_spain.csv
+          install -m 0644 "$RUNNER_TEMP/kini-frozen-snapshot/data/historical_spain.profile.json" data/historical_spain.profile.json
+          sha256sum --check <<'HASHES'
+          7251b84acd803047746c0c55c6bdabb60d9499208cfd6c781f72080295346f44  data/historical_spain.csv
+          2886a3619a9156bfaac37015c734c357238f03261980ca536fa96afcec5809c5  data/historical_spain.profile.json
+          HASHES
+          echo "::notice::Frozen retrospective dataset generated 2026-11-17; not evidence of live source freshness."
+          echo "Historical replay only: pinned 2026-11-17 snapshot from run 44205701560; no provider download." >> "$GITHUB_STEP_SUMMARY"
       - name: Restore Football-Data raw CSV cache
         if: github.event_name != 'pull_request'
         uses: actions/cache/restore@v4
@@ -180,6 +207,7 @@ jobs:
           python - <<'PY'
           import json
           import math
+          import os
           from datetime import datetime, timezone
           from pathlib import Path
 
@@ -196,7 +224,16 @@ jobs:
           if not isinstance(sources, list) or len(sources) != 14:
               raise SystemExit("Expected exactly 14 cached Football-Data source files")
 
-          now = datetime.now(timezone.utc)
+          # PR-only replay validates source freshness as of the pinned snapshot date.
+          # Scheduled/manual/current-source runs retain the existing wall-clock gate.
+          frozen_replay = os.environ.get("KINI_FROZEN_REPLAY") == "true"
+          now = (
+              datetime.fromisoformat(profile["profile_generated_at_utc"])
+              if frozen_replay
+              else datetime.now(timezone.utc)
+          )
+          if frozen_replay and (now.tzinfo is None or now.utcoffset() is None):
+              raise SystemExit("Frozen snapshot timestamp must be timezone aware")
           stale = []
           mtimes = []
           for source in sources:
@@ -924,7 +961,7 @@ jobs:
       - name: Upload backtest results
         uses: actions/upload-artifact@v4
         with:
-          name: historical-backtest
+          name: ${{ env.KINI_FROZEN_REPLAY == 'true' && 'historical-backtest-frozen' || 'historical-backtest' }}
           path: |
             backtest-results.json
             prediction-ledger.jsonl

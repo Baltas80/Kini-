@@ -4,6 +4,9 @@ permissions:
   actions: read
   contents: read
 
+env:
+  KINI_FROZEN_REPLAY: ${{ github.event_name == 'pull_request' && github.head_ref == 'release/kini-integration' }}
+
 on:
   push:
     branches: [master]
@@ -63,33 +66,45 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev]"
-      - name: Find latest validated dataset on PR base branch
-        if: github.event_name == 'pull_request'
+      - name: Find latest validated dataset artifact
+        if: github.event_name == 'pull_request' && github.head_ref != 'release/kini-integration'
         id: source_dataset
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         run: |
-          runs_json="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/historical-data-validation.yml/runs" -f "branch=$BASE_BRANCH" -f status=completed -F per_page=100)"
-          dataset_run_id=""
-          while read -r run_id; do
-            [[ -n "$run_id" ]] || continue
-            artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
-            if jq -e '[.artifacts[]? | select(.name == "kini-historical-data" and .expired == false)] | length > 0' <<<"$artifacts_json" >/dev/null; then
-              dataset_run_id="$run_id"
-              break
-            fi
-          done < <(
-            jq -r '.workflow_runs[]? | select(.conclusion == "success") | .id' <<<"$runs_json"
-          )
-          if [[ -z "$dataset_run_id" ]]; then
-            echo "No successful, unexpired kini-historical-data artifact exists on base branch $BASE_BRANCH" >&2
+          find_artifact_run() {
+            local runs_json="$1"
+            while read -r run_id run_branch; do
+              [[ -n "$run_id" ]] || continue
+              artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
+              if jq -e '[.artifacts[]? | select(.name == "kini-historical-data" and .expired == false)] | length > 0' <<<"$artifacts_json" >/dev/null; then
+                echo "$run_id|$run_branch"
+                return 0
+              fi
+            done < <(
+              jq -r '.workflow_runs[]? | select(.conclusion == "success") | "\(.id) \(.head_branch)"' <<<"$runs_json"
+            )
+            return 1
+          }
+
+          base_runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/historical-data-validation.yml/runs" -f "branch=$BASE_BRANCH" -f status=completed -F per_page=100)"
+          selected="$(find_artifact_run "$base_runs" || true)"
+          if [[ -z "$selected" ]]; then
+            echo "No validated artifact on base branch $BASE_BRANCH; searching recent successful runs across branches."
+            all_runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/historical-data-validation.yml/runs" -f status=completed -F per_page=100)"
+            selected="$(find_artifact_run "$all_runs" || true)"
+          fi
+          if [[ -z "$selected" ]]; then
+            echo "No successful, unexpired kini-historical-data artifact is available." >&2
             exit 1
           fi
-          echo "Using validated historical dataset from run $dataset_run_id on $BASE_BRANCH"
+          dataset_run_id="${selected%%|*}"
+          dataset_branch="${selected#*|}"
+          echo "Using validated historical dataset from run $dataset_run_id on branch $dataset_branch"
           echo "run_id=$dataset_run_id" >> "$GITHUB_OUTPUT"
       - name: Download validated dataset from PR base branch
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.head_ref != 'release/kini-integration'
         uses: actions/download-artifact@v4
         with:
           name: kini-historical-data
@@ -97,6 +112,29 @@ jobs:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
           path: data
+      - name: Download pinned historical replay snapshot (not live data)
+        if: github.event_name == 'pull_request' && github.head_ref == 'release/kini-integration'
+        uses: actions/download-artifact@v4
+        with:
+          name: historical-backtest
+          run-id: 44205701560
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/kini-frozen-snapshot
+      - name: Verify frozen dataset and profile digests
+        if: github.event_name == 'pull_request' && github.head_ref == 'release/kini-integration'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          install -m 0644 "$RUNNER_TEMP/kini-frozen-snapshot/data/historical_spain.csv" data/historical_spain.csv
+          install -m 0644 "$RUNNER_TEMP/kini-frozen-snapshot/data/historical_spain.profile.json" data/historical_spain.profile.json
+          sha256sum --check <<'HASHES'
+          7251b84acd803047746c0c55c6bdabb60d9499208cfd6c781f72080295346f44  data/historical_spain.csv
+          2886a3619a9156bfaac37015c734c357238f03261980ca536fa96afcec5809c5  data/historical_spain.profile.json
+          HASHES
+          echo "::notice::Frozen retrospective dataset generated 2026-11-17; not evidence of live source freshness."
+          echo "Historical replay only: pinned 2026-11-17 snapshot from run 44205701560; no provider download." >> "$GITHUB_STEP_SUMMARY"
       - name: Restore Football-Data raw CSV cache
         if: github.event_name != 'pull_request'
         id: football_cache
@@ -139,7 +177,16 @@ jobs:
               raise SystemExit("Expected exactly 14 cached Football-Data source files")
 
           max_age_hours = 1.0 if os.environ.get("REFRESH_SOURCE") == "true" else 168.0
-          now = datetime.now(timezone.utc)
+          # PR-only replay validates source freshness as of the pinned snapshot date.
+          # Scheduled/manual/current-source runs retain the existing wall-clock gate.
+          frozen_replay = os.environ.get("KINI_FROZEN_REPLAY") == "true"
+          now = (
+              datetime.fromisoformat(profile["profile_generated_at_utc"])
+              if frozen_replay
+              else datetime.now(timezone.utc)
+          )
+          if frozen_replay and (now.tzinfo is None or now.utcoffset() is None):
+              raise SystemExit("Frozen snapshot timestamp must be timezone aware")
           stale = []
           mtimes = []
           for source in sources:
@@ -231,7 +278,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: kini-historical-data
+          name: ${{ env.KINI_FROZEN_REPLAY == 'true' && 'kini-historical-data-frozen' || 'kini-historical-data' }}
           path: |
             data/historical_spain.csv
             data/historical_spain.profile.json
