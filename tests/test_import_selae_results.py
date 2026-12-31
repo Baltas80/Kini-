@@ -466,3 +466,22 @@ def test_load_local_draw_rejects_non_utc_capture_timestamp(tmp_path: Path) -> No
 
     with pytest.raises(ValueError, match="hora de captura.*UTC"):
         load_local_draw(DRAW_DATE, tmp_path)
+
+
+def test_load_local_draw_rejects_non_object_sidecar(tmp_path: Path) -> None:
+    (tmp_path / "2026-11-08.html").write_bytes(make_html().encode("utf-8"))
+    (tmp_path / "2026-11-08.meta.json").write_text("[]", encoding="utf-8")
+
+    with pytest.raises(TypeError, match="no es un objeto JSON"):
+        load_local_draw(DRAW_DATE, tmp_path)
+
+
+def test_fetch_draw_refetches_cache_when_sidecar_is_not_object(tmp_path: Path) -> None:
+    raw = make_html().encode("utf-8")
+    first = fetch_draw(DRAW_DATE, cache_dir=tmp_path, session=FakeSession(raw))
+    (tmp_path / "2026-11-08.meta.json").write_text("[]", encoding="utf-8")
+    refresh_session = FakeSession(raw)
+    second = fetch_draw(DRAW_DATE, cache_dir=tmp_path, session=refresh_session)
+
+    assert first["raw_sha256"] == second["raw_sha256"]
+    assert refresh_session.calls == 1

@@ -593,7 +593,7 @@ def fetch_draw(
                 raise ValueError("Falta el sidecar de procedencia de la caché SELAE")
             metadata = json.loads(metadata_path.read_text(encoding="utf-8-sig"))
             if not isinstance(metadata, dict):
-                raise ValueError("El sidecar de caché SELAE no es un objeto JSON")
+                raise TypeError("El sidecar de caché SELAE no es un objeto JSON")
             cache_source_url = metadata.get("source_url")
             if not _is_official_selae_url(cache_source_url):
                 raise ValueError("La caché SELAE no tiene una URL oficial HTTPS")
@@ -678,7 +678,7 @@ def load_local_draw(
         )
     metadata = json.loads(metadata_path.read_text(encoding="utf-8-sig"))
     if not isinstance(metadata, dict):
-        raise ValueError("El sidecar del HTML local no es un objeto JSON")
+        raise TypeError("El sidecar del HTML local no es un objeto JSON")
     source_url = metadata.get("source_url")
     if not _is_official_selae_url(source_url) or source_url != make_draw_url(draw_date):
         raise ValueError(
