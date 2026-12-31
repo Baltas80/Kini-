@@ -9,3 +9,14 @@ dist/
 build/
 *.egg-info/
 data/historical_spain.csv
+.cache/
+data/ligaf_history.jsonl
+data/ligaf_history.profile.json
+data/ligaf_historical_team_profiles.json
+artifacts/
+data/kini-tickets.sqlite3*
+
+# Local SELAE source captures and imports
+data/selae_quiniela_draws.jsonl
+data/selae_quiniela_draws.profile.json
+data/selae-html/
